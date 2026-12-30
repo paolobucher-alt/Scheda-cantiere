@@ -171,33 +171,61 @@ const simili = (nome, lista, escludiId) => { const n = norm(nome); if (n.length 
 
 async function materiale(cid, m, dopo) {
   const catalogo = m.id ? [] : (await get('/api/catalogo')).filter((c) => c.attivo);
-  const nome = h('input', { name: 'materiale', value: m.materiale || '', required: true, list: 'lista-catalogo', autocomplete: 'off',
-    placeholder: catalogo.length ? 'Scrivi per cercare nel catalogo' : '' });
+  const NUOVO = 'nuovo';
+  const nome = h('input', { name: 'materiale', value: m.materiale || '', required: true, autocomplete: 'off' });
   const um = h('input', { name: 'um', value: m.um || '' });
   const prezzo = h('input', { name: 'prezzo', inputmode: 'decimal', value: m.prezzo ?? '' });
   const catId = h('input', { type: 'hidden', name: 'catalogo_id', value: '' });
   const info = h('div', { class: 'det', style: 'margin-top:.3rem' });
   const salva = h('label', { style: 'display:flex;gap:.5rem;align-items:center;font-weight:400', hidden: !!m.id },
     h('input', { type: 'checkbox', name: 'salva_catalogo', style: 'width:1.2rem' }), 'Aggiungi anche al catalogo');
-  nome.addEventListener('input', () => {
-    const c = catalogo.find((x) => x.nome.toLowerCase() === nome.value.trim().toLowerCase());
-    if (c) {
-      catId.value = c.id; um.value = c.um || ''; prezzo.value = c.prezzo === null ? '' : String(c.prezzo).replace('.', ',');
-      info.textContent = 'Dal catalogo: il prezzo viene copiato nel cantiere e puoi cambiarlo qui solo per questo cantiere.'; salva.hidden = true;
-    } else {
-      catId.value = ''; salva.hidden = !!m.id;
-      const sim = simili(nome.value, catalogo);
-      info.textContent = sim.length ? 'Nel catalogo c\'è già: ' + sim.slice(0, 3).map((x) => x.nome).join(', ') : '';
+  const bloccoNome = h('div', null, campo('Nome del materiale', nome));
+
+  // Menu a tendina del catalogo, diviso per categoria (solo per un materiale nuovo nel preventivo)
+  let scelta = null;
+  if (!m.id) {
+    const perCat = new Map();
+    for (const c of [...catalogo].sort((a, b) => a.nome.localeCompare(b.nome, 'it'))) {
+      const k = c.categoria || 'Senza categoria';
+      if (!perCat.has(k)) perCat.set(k, []);
+      perCat.get(k).push(c);
     }
-  });
+    const etichetta = (c) => [c.nome, c.um, c.prezzo !== null ? eur(c.prezzo) : 'senza prezzo'].filter(Boolean).join(' · ');
+    scelta = h('select', { name: 'scelta', required: true },
+      h('option', { value: '' }, catalogo.length ? '— Scegli dal catalogo —' : '— Il catalogo è vuoto —'),
+      [...perCat.keys()].sort((a, b) => a.localeCompare(b, 'it')).map((k) => h('optgroup', { label: k }, perCat.get(k).map((c) => h('option', { value: c.id }, etichetta(c))))),
+      h('option', { value: NUOVO }, '+ Materiale non in catalogo…'));
+    const aggiorna = () => {
+      const v = scelta.value;
+      const c = catalogo.find((x) => String(x.id) === v);
+      bloccoNome.hidden = v !== NUOVO;
+      nome.required = v === NUOVO;
+      salva.hidden = v !== NUOVO;
+      if (c) {
+        catId.value = c.id; nome.value = c.nome; um.value = c.um || ''; prezzo.value = c.prezzo === null ? '' : String(c.prezzo).replace('.', ',');
+        info.textContent = 'Il prezzo viene copiato dal catalogo: puoi cambiarlo qui solo per questo cantiere.';
+      } else {
+        catId.value = '';
+        if (v === NUOVO) { nome.value = ''; um.value = ''; prezzo.value = ''; info.textContent = ''; setTimeout(() => nome.focus(), 0); }
+        else info.textContent = catalogo.length ? '' : 'Puoi riempire il catalogo da Catalogo materiali, nel menu in alto.';
+      }
+    };
+    scelta.addEventListener('change', aggiorna);
+    nome.addEventListener('input', () => {
+      const sim = simili(nome.value, catalogo);
+      info.textContent = sim.length ? 'Nel catalogo c\'è già: ' + sim.slice(0, 3).map((x) => x.nome).join(', ') + '. Puoi sceglierlo dal menu.' : '';
+    });
+    aggiorna();
+  }
+
   dialogo(m.id ? 'Modifica materiale' : 'Materiale a preventivo', [
-    h('datalist', { id: 'lista-catalogo' }, catalogo.map((c) => h('option', { value: c.nome }, [c.um, c.prezzo !== null ? eur(c.prezzo) : null].filter(Boolean).join(' · ')))),
-    campo('Materiale', nome), info, catId,
+    scelta ? campo('Materiale', scelta) : null, bloccoNome, info, catId,
     h('div', { class: 'form-riga' }, h('div', null, campo('U.M.', um)), h('div', null, campo('Prezzo unitario (€)', prezzo)),
       h('div', null, campo('Quantità prevista', h('input', { name: 'q_prevista', inputmode: 'decimal', value: m.q_prevista ?? '' })))),
     salva,
   ], { onConferma: async (f) => {
-    const v = valori(f); v.prezzo = v.prezzo === '' ? null : numero(v.prezzo); v.q_prevista = numero(v.q_prevista || 0);
+    const v = valori(f); delete v.scelta;
+    v.prezzo = v.prezzo === '' ? null : numero(v.prezzo); v.q_prevista = numero(v.q_prevista || 0);
     v.catalogo_id = v.catalogo_id ? Number(v.catalogo_id) : null; v.salva_catalogo = !!v.salva_catalogo;
     if (m.id) await put(`/api/materiali/${m.id}`, v); else await post(`/api/cantieri/${cid}/materiali`, v);
     dopo();
