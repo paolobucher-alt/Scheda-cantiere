@@ -81,17 +81,18 @@ test('inserimento ore idempotente (invio ripetuto dopo offline)', async () => {
 });
 
 test('scontrino: entro limite conta subito, oltre va approvato', async () => {
+  const oggi = new Date().toISOString().slice(0, 10); // la vista telefono mostra solo gli ultimi giorni
   const capo = await login('rossi@demo.it', 'cantiere123');
   const uff = await login('ufficio@demo.it', 'ufficio123');
   const prima = (await uff('GET', `/api/cantieri/${demo.c1}/scheda`)).body.bilancio.costi.trasferte;
   const f1 = new FormData();
-  Object.entries({ id: crypto.randomUUID(), cantiere_id: demo.c1, data: '2026-11-10', tipo: 'Pranzo', importo: '20,50' }).forEach(([k, v]) => f1.append(k, v));
+  Object.entries({ id: crypto.randomUUID(), cantiere_id: demo.c1, data: oggi, tipo: 'Pranzo', importo: '20,50' }).forEach(([k, v]) => f1.append(k, v));
   f1.append('foto', new Blob([Buffer.from('/9j/4AAQ', 'base64')], { type: 'image/jpeg' }), 'scontrino.jpg');
   const r1 = await capo('POST', '/api/spese', f1, true);
   assert.equal(r1.body.stato, 'auto');
   const idGrande = crypto.randomUUID();
   const f2 = new FormData();
-  Object.entries({ id: idGrande, cantiere_id: demo.c1, data: '2026-11-10', tipo: 'Pernottamento', importo: '120' }).forEach(([k, v]) => f2.append(k, v));
+  Object.entries({ id: idGrande, cantiere_id: demo.c1, data: oggi, tipo: 'Pernottamento', importo: '120' }).forEach(([k, v]) => f2.append(k, v));
   const r2 = await capo('POST', '/api/spese', f2, true);
   assert.equal(r2.body.stato, 'da_approvare');
   let b = (await uff('GET', `/api/cantieri/${demo.c1}/scheda`)).body.bilancio;
