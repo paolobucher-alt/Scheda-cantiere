@@ -253,12 +253,25 @@ export async function catalogo(main) {
   const disegna = () => {
     const t = norm(cerca.value);
     const righe = lista.filter((c) => !t || norm(c.nome + c.categoria).includes(t));
-    corpo.replaceChildren(...righe.map((c) => h('tr', { style: c.attivo ? '' : 'opacity:.55' }, td(c.nome), td(c.categoria || ''), td(c.um || ''),
+    corpo.replaceChildren(...righe.map((c) => h('tr', { style: c.attivo ? '' : 'opacity:.55' }, td(c.attivo ? c.nome : [c.nome, ' ', h('span', { class: 'pill no' }, 'eliminato')]), td(c.categoria || ''), td(c.um || ''),
       h('td', { class: 'n' }, c.prezzo === null ? h('span', { class: 'pill attesa' }, 'manca') : eur(c.prezzo)),
       h('td', { class: 'n' }, c.usato || ''),
-      td(h('button', { class: 'piccolo', onclick: () => dialogo('Modifica materiale del catalogo', form(c), { onConferma: async (f) => { await put(`/api/catalogo/${c.id}`, leggi(f)); ricarica(); } }) }, 'Modifica')))),
+      h('td', { style: 'white-space:nowrap' },
+        h('button', { class: 'piccolo', onclick: () => dialogo('Modifica materiale del catalogo', form(c), { onConferma: async (f) => { await put(`/api/catalogo/${c.id}`, leggi(f)); ricarica(); } }) }, 'Modifica'), ' ',
+        c.attivo
+          ? h('button', { class: 'piccolo pericolo', onclick: conErrore(() => elimina(c)) }, 'Elimina')
+          : h('button', { class: 'piccolo', onclick: conErrore(async () => { await post(`/api/catalogo/${c.id}/riattiva`); avviso(`${c.nome} è di nuovo nel catalogo`); ricarica(); }) }, 'Riattiva')))),
       righe.length ? [] : [h('tr', null, h('td', { colspan: 6, class: 'det' }, lista.length ? 'Nessun materiale trovato.' : 'Il catalogo è vuoto: aggiungi i materiali che usi più spesso.'))]);
   };
+  const elimina = (c) => dialogo('Elimina dal catalogo', [
+    h('p', null, h('b', null, c.nome)),
+    h('p', { class: 'det' }, c.usato
+      ? `È già nel preventivo di ${c.usato === 1 ? 'un cantiere' : c.usato + ' cantieri'}: non comparirà più nei menu, ma i cantieri dove è usato restano com'erano. Potrai riattivarlo in qualsiasi momento.`
+      : 'Il materiale viene tolto dal catalogo. Non è usato in nessun cantiere.'),
+  ], { conferma: 'Elimina', onConferma: async () => {
+    const r = await del(`/api/catalogo/${c.id}`);
+    avviso(r.disattivato ? `${c.nome} tolto dai menu` : `${c.nome} eliminato`); ricarica();
+  } });
   cerca.oninput = disegna;
   main.append(h('div', { class: 'intestazione' }, h('h1', null, 'Catalogo materiali'),
     h('button', { class: 'primario', onclick: () => dialogo('Nuovo materiale del catalogo', form(), { onConferma: async (f) => { await post('/api/catalogo', leggi(f)); ricarica(); } }) }, '+ Aggiungi')),
