@@ -212,3 +212,25 @@ test('archivio del cantiere: PDF/A e Excel solo per l\'ufficio', async () => {
   assert.equal(riep['Margine'], b.margine);
   assert.equal((await uff('GET', '/api/cantieri/9999/archivio.pdf')).status, 404);
 });
+
+test('catalogo: elimina un materiale non usato, disattiva quello già usato in un cantiere', async () => {
+  const uff = await login('ufficio@demo.it', 'ufficio123');
+  const libero = (await uff('POST', '/api/catalogo', { nome: 'Nastro americano', um: 'rotolo', prezzo: 3 })).body.id;
+  const usato = (await uff('POST', '/api/catalogo', { nome: 'Colla piastrelle 25 kg', um: 'sacco', prezzo: 9 })).body.id;
+  await uff('POST', `/api/cantieri/${demo.c1}/materiali`, { catalogo_id: usato, q_prevista: 4 });
+  assert.equal((await uff('DELETE', `/api/catalogo/${libero}`)).body.eliminato, true);
+  assert.equal((await uff('DELETE', `/api/catalogo/${usato}`)).body.disattivato, true);
+  const lista = (await uff('GET', '/api/catalogo')).body;
+  assert.ok(!lista.some((c) => c.id === libero), 'eliminato davvero');
+  assert.equal(lista.find((c) => c.id === usato).attivo, 0);
+  // il preventivo del cantiere resta invariato
+  const s = (await uff('GET', `/api/cantieri/${demo.c1}/scheda`)).body;
+  assert.equal(s.materiali.find((m) => m.materiale === 'Colla piastrelle 25 kg').costo_previsto, 36);
+  // il caposquadra non lo vede più tra i materiali del catalogo
+  const capo = await login('rossi@demo.it', 'cantiere123');
+  assert.ok(!(await capo('GET', '/api/dati-base')).body.catalogo.some((c) => c.id === usato));
+  await uff('POST', `/api/catalogo/${usato}/riattiva`);
+  assert.equal((await uff('GET', '/api/catalogo')).body.find((c) => c.id === usato).attivo, 1);
+  const capoDopo = await login('rossi@demo.it', 'cantiere123');
+  assert.equal((await capoDopo('DELETE', `/api/catalogo/${usato}`)).status, 403);
+});

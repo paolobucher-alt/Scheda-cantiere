@@ -415,6 +415,16 @@ export function creaApp(db, { dataDir, cookieSecure = false } = {}) {
       .run(c.nome, c.um, c.prezzo, c.categoria, req.body.attivo === false ? 0 : 1, Number(req.params.id));
     return { ok: true };
   })));
+  // Elimina dal catalogo. Se è già usato in qualche cantiere lo disattiva soltanto:
+  // sparisce dai menu, ma il preventivo dei cantieri resta com'è.
+  u.delete('/catalogo/:id', h((req) => {
+    const id = Number(req.params.id);
+    const usato = db.prepare('SELECT COUNT(*) n FROM materiali WHERE catalogo_id = ?').get(id).n;
+    if (usato) { db.prepare('UPDATE catalogo_materiali SET attivo = 0 WHERE id = ?').run(id); return { ok: true, disattivato: true }; }
+    db.prepare('DELETE FROM catalogo_materiali WHERE id = ?').run(id);
+    return { ok: true, eliminato: true };
+  }));
+  u.post('/catalogo/:id/riattiva', h((req) => { db.prepare('UPDATE catalogo_materiali SET attivo = 1 WHERE id = ?').run(Number(req.params.id)); return { ok: true }; }));
 
   // SAL
   u.post('/cantieri/:id/sal', h((req) => {
